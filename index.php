@@ -7,6 +7,24 @@ require_once './classes/TempStorage.php';
 $db = new Database();
 $excelReader = new ExcelReader();
 
+function convertExcelDate($value) {
+    // Check if numeric and plausible Excel serial date
+    if (is_numeric($value)) {
+        // Excel's base date (1900-01-01)
+        $unix_date = ($value - 25569) * 86400; // Convert Excel serial to Unix timestamp
+        return gmdate("Y-m-d", $unix_date);
+    }
+
+    // Try to normalize manually entered date formats (like MM/DD/YYYY or DD-MM-YYYY)
+    $timestamp = strtotime($value);
+    if ($timestamp) {
+        return date("Y-m-d", $timestamp);
+    }
+
+    // Return null if invalid
+    return null;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (isset($_POST['upload'])) {
@@ -31,28 +49,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $data = TempStorage::getData();
 
         if (!empty($data)) {
-            // Example assumes columns are name | email | age
-            $stmt = $db->pdo->prepare("INSERT INTO users (name, email, age) VALUES (?, ?, ?)");
+            $stmt = $db->pdo->prepare("
+                INSERT INTO employees (
+                    employee_id, station_code, last_name, first_name, middle_name,
+                    gender, date_of_birth, civil_status, employee_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ");
 
-            foreach (array_slice($data, 1) as $row) { // Skip header
-                $stmt->execute([$row[0] ?? '', $row[1] ?? '', $row[2] ?? null]);
+            foreach (array_slice($data, 1) as $row) {
+                // Convert date field (column 6)
+                $dob = convertExcelDate($row[6] ?? '');
+
+                $stmt->execute([
+                    $row[0] ?? '',
+                    $row[1] ?? '',
+                    $row[2] ?? '',
+                    $row[3] ?? '',
+                    $row[4] ?? '',
+                    $row[5] ?? '',
+                    $dob, // converted date
+                    $row[7] ?? '',
+                    $row[8] ?? ''
+                ]);
             }
 
             TempStorage::clearData();
-            echo "<p style='color: green;'>Data successfully added to database!</p>";
+            echo "<p style='color: green; padding: 5px 2px; background: lightgreen;'>Data successfully added to database!</p>";
         }
     }
 }
 
 $data = TempStorage::getData();
 ?>
-
 <!DOCTYPE html>
 <html>
 <head>
     <title>Excel Import (No Composer)</title>
     <style>
-        body { font-family: Arial, sans-serif; margin: 40px; }
+        *{ margin: 0 auto; padding: 0; }
+        body { font-family: Arial, sans-serif; margin: 40px; display: flex; place-items: center; flex-direction: column; justify-content: center; align-items: center; align-content: center; }
         table { border-collapse: collapse; width: 80%; margin-top: 20px; }
         th, td { border: 1px solid #aaa; padding: 8px; text-align: center; }
         th { background-color: #f2f2f2; }
@@ -61,7 +96,7 @@ $data = TempStorage::getData();
     </style>
 </head>
 <body>
-    <h2>Excel Import Demo (OOP + PDO, No Composer)</h2>
+    <h2>Excel Import Employees (OOP + PDO, No Composer)</h2>
 
     <form method="POST" enctype="multipart/form-data">
         <input type="file" name="excelFile" required accept=".xlsx">
